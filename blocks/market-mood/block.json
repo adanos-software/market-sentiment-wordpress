@@ -1,0 +1,56 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "adanos/market-mood",
+    "title": "Market Mood",
+    "category": "embed",
+    "icon": "dashboard",
+    "description": "Market-wide buzz and sentiment of one source with its most discussed assets.",
+    "keywords": [
+        "market",
+        "sentiment",
+        "mood",
+        "adanos"
+    ],
+    "textdomain": "adanos-market-sentiment-widgets",
+    "attributes": {
+        "source": {
+            "type": "string",
+            "enum": [
+                "reddit",
+                "x",
+                "news",
+                "polymarket",
+                "crypto"
+            ],
+            "default": "reddit"
+        },
+        "days": {
+            "type": "integer",
+            "default": 7
+        },
+        "show_drivers": {
+            "type": "boolean",
+            "default": true
+        },
+        "theme": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "auto"
+            ],
+            "default": "light"
+        }
+    },
+    "supports": {
+        "html": false,
+        "align": [
+            "wide",
+            "full"
+        ]
+    },
+    "editorScript": "adanos-rsi-blocks",
+    "script": "adanos-rsi-widgets",
+    "style": "adanos-rsi-styles"
+}

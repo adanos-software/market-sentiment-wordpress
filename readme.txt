@@ -1,217 +1,149 @@
 === Adanos Market Sentiment Widgets ===
 Contributors: adanosorg
-Tags: stocks, crypto, finance, sentiment, shortcode
-Requires at least: 6.0
-Tested up to: 7.0
+Tags: stocks, crypto, stock market, ticker, sentiment
+Requires at least: 6.3
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.0
+Stable tag: 0.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Embed self-hosted stock and crypto sentiment widgets and shortcodes for WordPress, powered by Adanos.
+Show what Reddit, X, the news and Polymarket say about a stock or crypto token. Blocks and shortcodes for finance sites.
 
 == Description ==
 
-Adanos Market Sentiment Widgets helps finance publishers, bloggers, and investor communities embed self-hosted stock and crypto sentiment widgets directly into WordPress content.
+Add live market sentiment to your articles, stock pages and newsletters. The data comes from the [Adanos Market Sentiment API](https://adanos.com/), which reads Reddit, X, financial news and Polymarket.
 
-The plugin ships the widget code locally inside WordPress and proxies Adanos API requests through WordPress REST endpoints. Responses are cached with WordPress transients, which means the cache lives in the database by default when no external object cache is active. The default cache TTL is 24 hours so the free 250 requests/month API plan can support daily refreshes without constant re-fetching.
+**Five widgets, as blocks and as shortcodes**
 
-The plugin adds widget and text shortcodes:
+* **Stock Sentiment Card** `[adanos]`: buzz score, bullish and bearish share, trend and a short summary for one stock or token
+* **Market Mood** `[adanos_market]`: the mood of a whole source and its most discussed assets
+* **Sentiment Comparison** `[adanos_compare]`: up to 10 stocks or tokens side by side, such as NVDA against AMD
+* **Top Movers Table** `[adanos_top_movers]`: the assets with the most buzz
+* **Sentiment Ticker Tape** `[adanos_ticker_tape]`: a scrolling tape for a header or sidebar
 
-* `[adanos]` for the stock or crypto sentiment card widget
-* `[adanos_ticker_tape]` for the live ticker tape widget
-* `[adanos_top_movers]` for the top movers widget
-* `[adanos_value]` for inline data points like buzz, bullish percentage, mentions, or trend
-* `[adanos_summary]` for one-line stock or crypto sentiment summaries
-* `[adanos_trending_text]` for plain-text trending stock or crypto lists and sentences
+**Three shortcodes for your sentences**
 
-Supported sources:
+* `[adanos_value]`: one figure, such as the buzz score or the bullish share
+* `[adanos_summary]`: one sentence about a stock or token
+* `[adanos_trending_text]`: the trending assets as text
 
-* `reddit`
-* `x`
-* `news`
-* `polymarket`
-* `crypto`
+**Made for publishers**
+
+* In the block editor, search for "Adanos". Every block has a live preview.
+* Your API key stays on your server. Visitors never see it and cannot spend your request quota.
+* The widget code runs from your own site, and answers are cached in WordPress.
+* Light, dark or automatic theme.
+
+**Sources:** `reddit` (stocks), `x`, `news`, `polymarket` and `crypto` (Reddit Crypto).
+
+**Links:** [Get an API key](https://adanos.com/register) | [Plans and limits](https://adanos.com/pricing) | [API documentation](https://adanos.com/docs) | [Source code](https://github.com/adanos-software/market-sentiment-wordpress)
+
+The widgets show public opinion and market activity. They are not investment advice.
 
 == Installation ==
 
-1. Upload the plugin folder to `/wp-content/plugins/`.
-2. Activate **Adanos Market Sentiment Widgets** in the WordPress admin.
-3. Open **Settings > Adanos Market Sentiment Widgets** and add your Adanos Market Sentiment API key.
-4. If you do not have a key yet, get one at <a href="https://adanos.org/register">adanos.org/register</a>
-5. Use the shortcodes in posts, pages, or widget areas.
-
-== Screenshots ==
-
-1. Widget and text shortcodes inside a finance-focused WordPress article.
-2. Admin settings page with API key, cache tools, and shortcode guidance.
-
-== External services ==
-
-This plugin connects to the Adanos Market Sentiment API to fetch sentiment data for stocks and crypto assets.
-
-It sends:
-
-* the stock ticker or crypto symbol requested by your shortcode
-* the source you selected (`reddit`, `x`, `news`, `polymarket`, or `crypto`)
-* the requested UTC date window and limit values
-* your server IP address as part of the normal HTTPS request
-* your Adanos API key in the request header
-
-It does not send visitor-level personal data from the frontend directly to Adanos. Requests are made server-side by WordPress.
-
-Service provider:
-
-* Adanos Software GmbH
-* Website: <a href="https://adanos.org/">adanos.org</a>
-* API docs: <a href="https://api.adanos.org/docs">api.adanos.org/docs</a>
-* Privacy Policy: <a href="https://adanos.org/privacy-policy">adanos.org/privacy-policy</a>
-* Terms of Service: <a href="https://adanos.org/terms">adanos.org/terms</a>
+1. Install and activate **Adanos Market Sentiment Widgets**.
+2. Create an API key at [adanos.com/register](https://adanos.com/register).
+3. Paste the key under **Settings > Adanos Market Sentiment Widgets** and save.
+4. Insert an Adanos block, or add a shortcode such as `[adanos symbol="AAPL" source="news"]`.
 
 == Frequently Asked Questions ==
 
 = Do I need an API key? =
 
-Yes. The plugin fetches live sentiment data from the Adanos Market Sentiment API through a local WordPress proxy. You can get an API key at <a href="https://adanos.org/register">adanos.org/register</a>
+Yes. You can create one at [adanos.com/register](https://adanos.com/register). The free plan is for non-commercial use and includes 250 requests a month. For a commercial site, see the [plans](https://adanos.com/pricing).
 
-= What cache setting should I use on a free API key? =
+= How many requests does the plugin use? =
 
-The default is `86400` seconds (24 hours). That is the recommended starting point for the free 250 requests/month plan if you want sentiment values to refresh roughly once per day.
+With the default cache of 24 hours, each widget with its own settings uses about one or two requests a day. The same widget on many pages counts once. The trend summary of the stock card needs one more request. A comparison needs one request for all its symbols.
 
-= Is the widget JavaScript self-hosted? =
+= What does the buzz score mean? =
 
-Yes. The widget code is bundled inside the plugin and loaded from your WordPress site, not from `adanos.org`.
+It measures attention from 0 to 100, not opinion. A stock can have a high buzz score and bearish sentiment.
 
-= What shortcodes are available? =
+= Why is a stock bullish with only 33% bullish mentions? =
 
-Single stock or crypto card:
+Most mentions are neutral. The widgets therefore compare the bullish share with the bearish share: 33% bullish against 16% bearish leans bullish. A gap of up to 2 points counts as neutral.
 
-`[adanos symbol="AAPL" source="reddit" width="100%"]`
+= Which symbols can I use? =
 
-`[adanos symbol="BTC" source="crypto" width="100%"]`
+Stock tickers such as `AAPL`, and crypto symbols such as `BTC` with `source="crypto"`. News and Polymarket also accept a country suffix, such as `SAP.DE`.
 
-Ticker tape:
+= Which options do the widgets have? =
 
-`[adanos_ticker_tape source="reddit" limit="10" speed="normal" width="100%"]`
+* `[adanos]`: `symbol`, `source`, `days`, `show_explanation`, `theme`, `width`
+* `[adanos_market]`: `source`, `days`, `show_drivers`, `theme`, `width`
+* `[adanos_compare]`: `symbols`, `source`, `days`, `theme`, `width`
+* `[adanos_top_movers]`: `source`, `limit` (5 to 20), `period`, `show_logos`, `theme`, `width`
+* `[adanos_ticker_tape]`: `source`, `limit` (5 to 20), `days`, `speed` (`slow`, `normal`, `fast`), `theme`, `width`
 
-Top movers:
+`days` and `period` go from 1 to 30, the default is 7. `theme` is `light`, `dark` or `auto`.
 
-`[adanos_top_movers source="x" limit="8" period="7" width="100%"]`
+= Which options do the text shortcodes have? =
 
-Inline value:
-
-`[adanos_value symbol="AAPL" source="reddit" field="buzz"]`
-
-Inline sentence:
-
-`[adanos_summary symbol="AAPL" source="x" format="sentence"]`
-
-Trending text:
-
-`[adanos_trending_text source="news" limit="3" format="sentence"]`
-
-= Which widget options are supported? =
-
-* `[adanos]`: `symbol`, `source`, `theme`, `width`, `show_explanation`
-* `[adanos_ticker_tape]`: `source`, `theme`, `width`, `limit`, `speed`
-* `[adanos_top_movers]`: `source`, `theme`, `width`, `limit`, `period`, `show_logos`
 * `[adanos_value]`: `symbol`, `source`, `field`, `days`, `prefix`, `suffix`
-* `[adanos_summary]`: `symbol`, `source`, `days`, `format`
-* `[adanos_trending_text]`: `source`, `days`, `limit`, `format`
+* `[adanos_summary]`: `symbol`, `source`, `days`, `format` (`sentence`, `brief`, `explanation`)
+* `[adanos_trending_text]`: `source`, `days`, `limit` (1 to 10), `format` (`sentence`, `list`, `detailed`)
 
-= Which sources can I use? =
+`field` is `buzz`, `bullish`, `bearish`, `sentiment`, `trend`, `mentions`, `trades`, `ticker`, `company`, `source_label`, `summary_value`, `summary_label` or `explanation`.
 
-All shortcodes support these sources:
+= Can you show some examples? =
 
-* `reddit`
-* `x`
-* `news`
-* `polymarket`
-* `crypto`
+`[adanos symbol="BTC" source="crypto"]`
 
-= What values can I use with [adanos_value]? =
+`[adanos_market source="x" days="7"]`
 
-Common fields:
+`[adanos_compare symbols="NVDA,AMD,INTC" source="reddit"]`
 
-* `buzz`
-* `bullish`
-* `trend`
-* `mentions`
-* `trades`
-* `activity`
-* `ticker`
-* `company`
-* `source_label`
-
-Additional fields:
-
-* `summary`
-* `summary_value`
-* `summary_label`
-* `explanation`
-
-= What formats can I use? =
-
-For `[adanos_summary]`:
-
-* `sentence`
-* `brief`
-* `explanation`
-
-For `[adanos_trending_text]`:
-
-* `sentence`
-* `list`
-* `detailed`
-
-For `[adanos_ticker_tape]` speed:
-
-* `slow`
-* `normal`
-* `fast`
-
-For widget themes:
-
-* `theme="light"`
-* `theme="dark"`
-
-= What are some ready-to-use examples? =
-
-Inline buzz:
+`[adanos_top_movers source="news" limit="8"]`
 
 `Buzz score: [adanos_value symbol="AAPL" source="news" field="buzz"]`
 
-Inline bullish percentage:
+`Trending now: [adanos_trending_text source="reddit" limit="5" format="list"]`
 
-`Bullish sentiment: [adanos_value symbol="NVDA" source="reddit" field="bullish"]`
+== Screenshots ==
 
-Inline sentence summary:
+1. Stock sentiment card, ticker tape and comparison in an article.
+2. Market mood and top movers.
+3. The blocks in the block editor with a live preview.
+4. Settings page with API key, cache tools and shortcode reference.
 
-`[adanos_summary symbol="TSLA" source="x" format="sentence"]`
+== External services ==
 
-Crypto sentiment card:
+This plugin gets its data from the Adanos Market Sentiment API at `api.adanos.com`. Your WordPress server sends a request when a widget or shortcode is shown and its data is not in the cache.
 
-`[adanos symbol="BTC" source="crypto" width="100%"]`
+It sends:
 
-Trending ticker list:
+* the stock tickers or crypto symbols you entered
+* the source, the date range and the number of results
+* your Adanos API key
+* the IP address of your server, as with every HTTPS request
 
-`Currently trending: [adanos_trending_text source="news" limit="5" format="list"]`
+It sends no data about your visitors.
 
-Detailed trending text:
-
-`[adanos_trending_text source="reddit" limit="3" format="detailed"]`
+The service is provided by Adanos Software GmbH: [website](https://adanos.com/), [terms of service](https://adanos.com/terms), [privacy policy](https://adanos.com/privacy).
 
 == Privacy ==
 
-Adanos Market Sentiment Widgets stores your Adanos API key in the WordPress options table and uses it only for server-side API requests.
-
-The plugin also stores cached API responses in WordPress transients to reduce repeated requests and improve page performance. On most standard WordPress installs, those cached responses are stored in the database unless an external object cache is active.
-
-The plugin does not track visitors, set its own analytics cookies, or send visitor-entered form data to Adanos.
-
-The plugin also adds suggested privacy-policy text in WordPress so site owners can include the external-service disclosure in their privacy policy page.
+The plugin stores your API key in the WordPress options table and the API answers in WordPress transients. It sets no cookies and does not track visitors. It adds a suggested text to the privacy policy guide of WordPress.
 
 == Changelog ==
+
+= 0.8.0 =
+
+* Fixed: the settings page could not be saved with the default cache time, so a new API key was refused by the browser.
+* Fixed: sentiment now compares the bullish with the bearish share. Before, stocks with mostly neutral mentions were shown as bearish.
+* Fixed: the chart of the stock card ran backwards. It now ends with yesterday, because today is not complete yet.
+* Fixed: assets without data no longer show 0%.
+* New: five blocks with live preview for the block editor.
+* New: `[adanos_market]` shows the mood of a whole source, `[adanos_compare]` compares up to 10 assets.
+* New: `theme="auto"`, the fields `bearish` and `sentiment`, trend summaries for X, and an optional attribution link that is off by default.
+* Changed: visitors can no longer spend your API quota by calling the plugin with other symbols.
+* Changed: failed requests are remembered for a few minutes. The settings page shows the reason, visitors see a neutral message.
+* Changed: ticker tape and top movers cover 7 days by default instead of today only.
+* Changed: Polymarket cards show the number of traders instead of the liquidity.
+* Changed: all links and API requests use adanos.com. WordPress 6.3 or newer is required.
 
 = 0.7.0 =
 
@@ -296,3 +228,8 @@ The plugin also adds suggested privacy-policy text in WordPress so site owners c
 = 0.1.0 =
 
 * Initial release
+
+== Upgrade Notice ==
+
+= 0.8.0 =
+Fixes saving the API key and wrong bearish labels. Adds blocks, a market mood widget and a comparison widget.

@@ -1,0 +1,60 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "adanos/top-movers",
+    "title": "Top Movers Table",
+    "category": "embed",
+    "icon": "editor-ol",
+    "description": "The stocks or crypto tokens with the most buzz on one source.",
+    "keywords": [
+        "trending",
+        "stocks",
+        "ranking",
+        "adanos"
+    ],
+    "textdomain": "adanos-market-sentiment-widgets",
+    "attributes": {
+        "source": {
+            "type": "string",
+            "enum": [
+                "reddit",
+                "x",
+                "news",
+                "polymarket",
+                "crypto"
+            ],
+            "default": "reddit"
+        },
+        "limit": {
+            "type": "integer",
+            "default": 10
+        },
+        "period": {
+            "type": "integer",
+            "default": 7
+        },
+        "show_logos": {
+            "type": "boolean",
+            "default": true
+        },
+        "theme": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "auto"
+            ],
+            "default": "light"
+        }
+    },
+    "supports": {
+        "html": false,
+        "align": [
+            "wide",
+            "full"
+        ]
+    },
+    "editorScript": "adanos-rsi-blocks",
+    "script": "adanos-rsi-widgets",
+    "style": "adanos-rsi-styles"
+}

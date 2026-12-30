@@ -2,12 +2,12 @@
 /**
  * Plugin Name: Adanos Market Sentiment Widgets
  * Plugin URI: https://github.com/adanos-software/market-sentiment-wordpress
- * Description: Embed self-hosted stock and crypto sentiment widgets and shortcodes for WordPress, powered by Adanos market data.
- * Version: 0.7.0
- * Requires at least: 6.0
+ * Description: Stock and crypto sentiment from Reddit, X, news and Polymarket as blocks and shortcodes, powered by the Adanos API.
+ * Version: 0.8.0
+ * Requires at least: 6.3
  * Requires PHP: 7.4
  * Author: Adanos Software
- * Author URI: https://adanos.org/
+ * Author URI: https://adanos.com/
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: adanos-market-sentiment-widgets
@@ -17,17 +17,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('ADANOS_RSI_VERSION', '0.7.0');
+define('ADANOS_RSI_VERSION', '0.8.0');
 define('ADANOS_RSI_OPTION', 'adanos_rsi_options');
 define('ADANOS_RSI_CACHE_INDEX_OPTION', 'adanos_rsi_cache_keys');
 define('ADANOS_RSI_TRANSIENT_PREFIX', 'adanos_rsi_');
-define('ADANOS_RSI_API_BASE_URL', 'https://api.adanos.org');
+define('ADANOS_RSI_API_BASE_URL', 'https://api.adanos.com');
 define('ADANOS_RSI_CACHE_CLEAR_NONCE', 'adanos_rsi_clear_cache');
+define('ADANOS_RSI_LAST_ERROR_OPTION', 'adanos_rsi_last_error');
+
+require_once __DIR__ . '/includes/blocks.php';
 
 function adanos_rsi_default_options() {
     return array(
         'api_key' => '',
         'cache_ttl' => 86400,
+        'show_attribution' => 0,
     );
 }
 
@@ -43,7 +47,7 @@ function adanos_rsi_get_options() {
 
 function adanos_rsi_activate() {
     update_option(ADANOS_RSI_OPTION, adanos_rsi_get_options());
-    update_option(ADANOS_RSI_CACHE_INDEX_OPTION, array());
+    add_option(ADANOS_RSI_CACHE_INDEX_OPTION, array(), '', false);
 }
 
 register_activation_hook(__FILE__, 'adanos_rsi_activate');
@@ -52,8 +56,9 @@ function adanos_rsi_sanitize_options($input) {
     $defaults = adanos_rsi_default_options();
 
     return array(
-        'api_key' => isset($input['api_key']) ? sanitize_text_field($input['api_key']) : '',
+        'api_key' => isset($input['api_key']) ? trim(sanitize_text_field($input['api_key'])) : '',
         'cache_ttl' => isset($input['cache_ttl']) ? max(60, min(604800, absint($input['cache_ttl']))) : $defaults['cache_ttl'],
+        'show_attribution' => empty($input['show_attribution']) ? 0 : 1,
     );
 }
 
@@ -92,6 +97,14 @@ function adanos_rsi_register_settings() {
         'adanos-rsi',
         'adanos_rsi_api_section'
     );
+
+    add_settings_field(
+        'show_attribution',
+        __('Attribution link', 'adanos-market-sentiment-widgets'),
+        'adanos_rsi_render_attribution_field',
+        'adanos-rsi',
+        'adanos_rsi_api_section'
+    );
 }
 
 add_action('admin_init', 'adanos_rsi_register_settings');
@@ -104,7 +117,8 @@ function adanos_rsi_register_privacy_policy_content() {
     $content =
         '<p>' . esc_html__('Adanos Market Sentiment Widgets fetches stock and crypto sentiment data from the Adanos Market Sentiment API when site owners use the plugin shortcodes or widgets.', 'adanos-market-sentiment-widgets') . '</p>' .
         '<p>' . esc_html__('To provide this functionality, the plugin sends the requested ticker or token symbol, source selection, lookback window, your site server IP address, and the configured Adanos API key to the Adanos Market Sentiment API. No visitor-entered form data is sent directly to Adanos.', 'adanos-market-sentiment-widgets') . '</p>' .
-        '<p>' . esc_html__('The plugin stores the Adanos API key in the WordPress options table and stores cached API responses in WordPress transients to reduce repeated requests.', 'adanos-market-sentiment-widgets') . '</p>';
+        '<p>' . esc_html__('The plugin stores the Adanos API key in the WordPress options table and stores cached API responses in WordPress transients to reduce repeated requests.', 'adanos-market-sentiment-widgets') . '</p>' .
+        '<p><a href="https://adanos.com/privacy">' . esc_html__('Adanos privacy policy', 'adanos-market-sentiment-widgets') . '</a></p>';
 
     wp_add_privacy_policy_content(
         __('Adanos Market Sentiment Widgets', 'adanos-market-sentiment-widgets'),
@@ -120,7 +134,7 @@ function adanos_rsi_render_api_key_field() {
     <input type="password" class="regular-text" name="<?php echo esc_attr(ADANOS_RSI_OPTION); ?>[api_key]" value="<?php echo esc_attr($options['api_key']); ?>" autocomplete="off" />
     <p class="description">
         <?php echo esc_html__('Used by the local WordPress proxy for cached requests to the Adanos Market Sentiment API.', 'adanos-market-sentiment-widgets'); ?>
-        <a href="https://adanos.org/register" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Get an API key', 'adanos-market-sentiment-widgets'); ?></a>
+        <a href="https://adanos.com/register" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Get an API key', 'adanos-market-sentiment-widgets'); ?></a>
     </p>
     <?php
 }
@@ -128,8 +142,18 @@ function adanos_rsi_render_api_key_field() {
 function adanos_rsi_render_cache_field() {
     $options = adanos_rsi_get_options();
     ?>
-    <input type="number" class="small-text" min="60" max="604800" step="3600" name="<?php echo esc_attr(ADANOS_RSI_OPTION); ?>[cache_ttl]" value="<?php echo esc_attr($options['cache_ttl']); ?>" />
+    <input type="number" class="adanos-rsi-ttl" min="60" max="604800" step="1" name="<?php echo esc_attr(ADANOS_RSI_OPTION); ?>[cache_ttl]" value="<?php echo esc_attr($options['cache_ttl']); ?>" />
     <p class="description"><?php echo esc_html__('Default is 86400 seconds (24 hours), which keeps daily updates practical on the free 250 requests/month API plan. Responses are cached in WordPress transients, which default to the database when no object cache is active.', 'adanos-market-sentiment-widgets'); ?></p>
+    <?php
+}
+
+function adanos_rsi_render_attribution_field() {
+    $options = adanos_rsi_get_options();
+    ?>
+    <label>
+        <input type="checkbox" name="<?php echo esc_attr(ADANOS_RSI_OPTION); ?>[show_attribution]" value="1" <?php checked(!empty($options['show_attribution'])); ?> />
+        <?php echo esc_html__('Show a small “Market sentiment by Adanos” link below each widget. Off by default.', 'adanos-market-sentiment-widgets'); ?>
+    </label>
     <?php
 }
 
@@ -161,13 +185,14 @@ function adanos_rsi_admin_enqueue_assets($hook_suffix) {
 add_action('admin_enqueue_scripts', 'adanos_rsi_admin_enqueue_assets');
 
 function adanos_rsi_render_settings_page() {
-    $cache_keys = adanos_rsi_get_cache_keys();
+    $cache_keys = adanos_rsi_get_cache_index();
     ?>
     <div class="wrap">
+        <hr class="wp-header-end" />
         <div class="adanos-rsi-admin">
             <div class="adanos-rsi-hero">
                 <h1><?php echo esc_html__('Adanos Market Sentiment Widgets', 'adanos-market-sentiment-widgets'); ?></h1>
-                <p><?php echo esc_html__('Turn market sentiment into publishable content in minutes. Add live stock and crypto widgets, inline buzz metrics, and ready-to-use summaries that make finance articles, watchlists, and newsletters more useful for readers.', 'adanos-market-sentiment-widgets'); ?></p>
+                <p><?php echo esc_html__('Turn market sentiment into publishable content in minutes. Add stock and crypto widgets as blocks or shortcodes, inline buzz values, and ready-to-use summaries to articles, watchlists, and newsletters.', 'adanos-market-sentiment-widgets'); ?></p>
             </div>
 
             <div class="adanos-rsi-layout">
@@ -186,7 +211,8 @@ function adanos_rsi_render_settings_page() {
                     </div>
 
                     <div class="adanos-rsi-card">
-                        <h2><?php echo esc_html__('Widget shortcodes', 'adanos-market-sentiment-widgets'); ?></h2>
+                        <h2><?php echo esc_html__('Widgets: blocks and shortcodes', 'adanos-market-sentiment-widgets'); ?></h2>
+                        <p class="adanos-rsi-section-copy"><?php echo esc_html__('In the block editor, search for “Adanos” to insert these widgets as blocks with a live preview. The shortcodes work everywhere else.', 'adanos-market-sentiment-widgets'); ?></p>
                         <div class="adanos-rsi-grid cols-3">
                             <div class="adanos-rsi-shortcode">
                                 <h3><code>[adanos]</code></h3>
@@ -194,7 +220,7 @@ function adanos_rsi_render_settings_page() {
                                 <code class="adanos-rsi-snippet">[adanos symbol="AAPL" source="reddit" width="100%"]</code>
                                 <ul>
                                     <li><strong><?php echo esc_html__('Sources:', 'adanos-market-sentiment-widgets'); ?></strong> <code>reddit</code>, <code>x</code>, <code>news</code>, <code>polymarket</code>, <code>crypto</code></li>
-                                    <li><strong><?php echo esc_html__('Theme:', 'adanos-market-sentiment-widgets'); ?></strong> <code>light</code>, <code>dark</code></li>
+                                    <li><strong><?php echo esc_html__('Theme:', 'adanos-market-sentiment-widgets'); ?></strong> <code>light</code>, <code>dark</code>, <code>auto</code></li>
                                     <li><strong><?php echo esc_html__('Other options:', 'adanos-market-sentiment-widgets'); ?></strong> <code>show_explanation</code>, <code>days</code>, <code>width</code></li>
                                 </ul>
                             </div>
@@ -216,6 +242,26 @@ function adanos_rsi_render_settings_page() {
                                     <li><strong><?php echo esc_html__('Sources:', 'adanos-market-sentiment-widgets'); ?></strong> <code>reddit</code>, <code>x</code>, <code>news</code>, <code>polymarket</code>, <code>crypto</code></li>
                                     <li><strong><?php echo esc_html__('Period:', 'adanos-market-sentiment-widgets'); ?></strong> <?php echo esc_html__('1 to 30 days', 'adanos-market-sentiment-widgets'); ?></li>
                                     <li><strong><?php echo esc_html__('Other options:', 'adanos-market-sentiment-widgets'); ?></strong> <code>show_logos</code>, <code>theme</code>, <code>width</code></li>
+                                </ul>
+                            </div>
+                            <div class="adanos-rsi-shortcode">
+                                <h3><code>[adanos_market]</code></h3>
+                                <p><?php echo esc_html__('Overall mood of one source: market buzz, bullish and bearish share, trend, and the five stocks or tokens behind it.', 'adanos-market-sentiment-widgets'); ?></p>
+                                <code class="adanos-rsi-snippet">[adanos_market source="reddit" days="7"]</code>
+                                <ul>
+                                    <li><strong><?php echo esc_html__('Sources:', 'adanos-market-sentiment-widgets'); ?></strong> <code>reddit</code>, <code>x</code>, <code>news</code>, <code>polymarket</code>, <code>crypto</code></li>
+                                    <li><strong><?php echo esc_html__('Drivers:', 'adanos-market-sentiment-widgets'); ?></strong> <code>show_drivers</code></li>
+                                    <li><strong><?php echo esc_html__('Other options:', 'adanos-market-sentiment-widgets'); ?></strong> <code>days</code>, <code>theme</code>, <code>width</code></li>
+                                </ul>
+                            </div>
+                            <div class="adanos-rsi-shortcode">
+                                <h3><code>[adanos_compare]</code></h3>
+                                <p><?php echo esc_html__('Side-by-side table for up to 10 stocks or tokens. One comparison needs one API request.', 'adanos-market-sentiment-widgets'); ?></p>
+                                <code class="adanos-rsi-snippet">[adanos_compare symbols="NVDA,AMD,INTC" source="news"]</code>
+                                <ul>
+                                    <li><strong><?php echo esc_html__('Sources:', 'adanos-market-sentiment-widgets'); ?></strong> <code>reddit</code>, <code>x</code>, <code>news</code>, <code>polymarket</code>, <code>crypto</code></li>
+                                    <li><strong><?php echo esc_html__('Symbols:', 'adanos-market-sentiment-widgets'); ?></strong> <?php echo esc_html__('2 to 10, comma-separated', 'adanos-market-sentiment-widgets'); ?></li>
+                                    <li><strong><?php echo esc_html__('Other options:', 'adanos-market-sentiment-widgets'); ?></strong> <code>days</code>, <code>theme</code>, <code>width</code></li>
                                 </ul>
                             </div>
                         </div>
@@ -262,7 +308,7 @@ function adanos_rsi_render_settings_page() {
                         <div class="adanos-rsi-faq">
                             <details open>
                                 <summary><?php echo esc_html__('What can I actually publish with it?', 'adanos-market-sentiment-widgets'); ?></summary>
-                                <p><?php echo esc_html__('Single-asset sentiment cards, live trending strips, top movers tables, inline buzz values, bullish percentages, and sentence summaries that stay current without manual edits.', 'adanos-market-sentiment-widgets'); ?></p>
+                                <p><?php echo esc_html__('Sentiment cards, ticker tapes, top movers tables, market mood panels, comparisons, inline values, and sentence summaries that stay current without manual edits.', 'adanos-market-sentiment-widgets'); ?></p>
                             </details>
                             <details>
                                 <summary><?php echo esc_html__('Which shortcode should I use inside articles?', 'adanos-market-sentiment-widgets'); ?></summary>
@@ -277,6 +323,10 @@ function adanos_rsi_render_settings_page() {
                                 <p><?php echo esc_html__('Requests are fetched server-side through WordPress and stored in transients for the cache TTL you set above. On most standard WordPress installs, that means the cache lives in the database by default.', 'adanos-market-sentiment-widgets'); ?></p>
                             </details>
                             <details>
+                                <summary><?php echo esc_html__('How do I read the bullish and bearish share?', 'adanos-market-sentiment-widgets'); ?></summary>
+                                <p><?php echo esc_html__('Both are shares of all rated mentions, and most mentions are neutral. 33% bullish against 16% bearish therefore leans bullish. The widgets compare the two shares and call a gap of up to 2 points neutral.', 'adanos-market-sentiment-widgets'); ?></p>
+                            </details>
+                            <details>
                                 <summary><?php echo esc_html__('Do visitors see my API key?', 'adanos-market-sentiment-widgets'); ?></summary>
                                 <p><?php echo esc_html__('No. The API key stays server-side. Visitors only load local plugin assets and responses from your WordPress REST proxy.', 'adanos-market-sentiment-widgets'); ?></p>
                             </details>
@@ -288,10 +338,19 @@ function adanos_rsi_render_settings_page() {
                     <div class="adanos-rsi-card">
                         <h2><?php echo esc_html__('Quick start', 'adanos-market-sentiment-widgets'); ?></h2>
                         <ol class="adanos-rsi-steps">
-                            <li><span><?php echo esc_html__('Create an API key from the Adanos registration page.', 'adanos-market-sentiment-widgets'); ?> <a href="https://adanos.org/register" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Get an API key', 'adanos-market-sentiment-widgets'); ?></a></span></li>
+                            <li><span><?php echo esc_html__('Create an API key from the Adanos registration page.', 'adanos-market-sentiment-widgets'); ?> <a href="https://adanos.com/register" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Get an API key', 'adanos-market-sentiment-widgets'); ?></a></span></li>
                             <li><span><?php echo esc_html__('Paste the key into the settings form and save changes.', 'adanos-market-sentiment-widgets'); ?></span></li>
-                            <li><span><?php echo esc_html__('Copy one shortcode into a post, page, or reusable block.', 'adanos-market-sentiment-widgets'); ?></span></li>
+                            <li><span><?php echo esc_html__('Insert an Adanos block, or copy a shortcode into a post or page.', 'adanos-market-sentiment-widgets'); ?></span></li>
                         </ol>
+                    </div>
+
+                    <div class="adanos-rsi-card">
+                        <h2><?php echo esc_html__('Links', 'adanos-market-sentiment-widgets'); ?></h2>
+                        <ul class="adanos-rsi-bullet-list">
+                            <li><a href="https://adanos.com/docs" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('API documentation', 'adanos-market-sentiment-widgets'); ?></a></li>
+                            <li><a href="https://adanos.com/pricing" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Plans and limits', 'adanos-market-sentiment-widgets'); ?></a></li>
+                            <li><a href="https://wordpress.org/support/plugin/adanos-market-sentiment-widgets/" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Plugin support', 'adanos-market-sentiment-widgets'); ?></a></li>
+                        </ul>
                     </div>
 
                     <div class="adanos-rsi-card">
@@ -362,6 +421,29 @@ function adanos_rsi_admin_notice_missing_key() {
 
 add_action('admin_notices', 'adanos_rsi_admin_notice_missing_key');
 
+function adanos_rsi_admin_notice_last_error() {
+    $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+    if (!current_user_can('manage_options') || !$screen || 'settings_page_adanos-rsi' !== $screen->id) {
+        return;
+    }
+
+    $error = get_option(ADANOS_RSI_LAST_ERROR_OPTION);
+    if (!is_array($error) || empty($error['message']) || empty($error['time'])) {
+        return;
+    }
+
+    echo '<div class="notice notice-error"><p>' . esc_html(
+        sprintf(
+            /* translators: 1: time since the failed request, for example "5 mins", 2: reason */
+            __('The last Adanos API request failed %1$s ago: %2$s', 'adanos-market-sentiment-widgets'),
+            human_time_diff((int) $error['time']),
+            $error['message']
+        )
+    ) . '</p></div>';
+}
+
+add_action('admin_notices', 'adanos_rsi_admin_notice_last_error');
+
 function adanos_rsi_admin_notice_cache_cleared() {
     if (!current_user_can('manage_options')) {
         return;
@@ -392,38 +474,55 @@ function adanos_rsi_cache_key($namespace, $payload) {
     return ADANOS_RSI_TRANSIENT_PREFIX . md5($namespace . ':' . wp_json_encode($payload));
 }
 
-function adanos_rsi_get_cache_keys() {
-    $keys = get_option(ADANOS_RSI_CACHE_INDEX_OPTION, array());
+/**
+ * Cache index as key => expiry timestamp, without expired entries.
+ * Versions before 0.8.0 stored a plain list of keys.
+ */
+function adanos_rsi_get_cache_index() {
+    $stored = get_option(ADANOS_RSI_CACHE_INDEX_OPTION, array());
+    $index = array();
 
-    if (!is_array($keys)) {
-        return array();
+    foreach (is_array($stored) ? $stored : array() as $key => $value) {
+        if (is_int($key)) {
+            $index[(string) $value] = time() + WEEK_IN_SECONDS;
+        } elseif ((int) $value > time()) {
+            $index[$key] = (int) $value;
+        }
     }
 
-    return array_values(array_unique(array_filter(array_map('strval', $keys))));
+    return $index;
 }
 
-function adanos_rsi_register_cache_key($cache_key) {
-    $cache_key = (string) $cache_key;
-    if ('' === $cache_key) {
-        return;
-    }
+function adanos_rsi_store($cache_key, $value, $ttl) {
+    set_transient($cache_key, $value, $ttl);
 
-    $keys = adanos_rsi_get_cache_keys();
-    if (in_array($cache_key, $keys, true)) {
-        return;
-    }
-
-    $keys[] = $cache_key;
-    update_option(ADANOS_RSI_CACHE_INDEX_OPTION, $keys, false);
+    $index = adanos_rsi_get_cache_index();
+    $index[$cache_key] = time() + $ttl;
+    update_option(ADANOS_RSI_CACHE_INDEX_OPTION, $index, false);
 }
 
 function adanos_rsi_clear_cache() {
-    foreach (adanos_rsi_get_cache_keys() as $cache_key) {
+    foreach (array_keys(adanos_rsi_get_cache_index()) as $cache_key) {
         delete_transient($cache_key);
     }
 
     update_option(ADANOS_RSI_CACHE_INDEX_OPTION, array(), false);
+    delete_option(ADANOS_RSI_LAST_ERROR_OPTION);
 }
+
+/**
+ * A new API key must not keep showing what the old key was refused.
+ */
+function adanos_rsi_clear_cache_on_new_key($old, $new) {
+    $old_key = is_array($old) && isset($old['api_key']) ? $old['api_key'] : '';
+    $new_key = is_array($new) && isset($new['api_key']) ? $new['api_key'] : '';
+
+    if ($old_key !== $new_key) {
+        adanos_rsi_clear_cache();
+    }
+}
+
+add_action('update_option_' . ADANOS_RSI_OPTION, 'adanos_rsi_clear_cache_on_new_key', 10, 2);
 
 function adanos_rsi_handle_clear_cache() {
     if (!current_user_can('manage_options')) {
@@ -447,6 +546,55 @@ function adanos_rsi_handle_clear_cache() {
 
 add_action('admin_post_adanos_rsi_clear_cache', 'adanos_rsi_handle_clear_cache');
 
+/**
+ * Turns cache-only mode on or off. In this mode nothing is requested from the API.
+ */
+function adanos_rsi_cache_only($set = null) {
+    static $cache_only = false;
+
+    if (null !== $set) {
+        $cache_only = (bool) $set;
+    }
+
+    return $cache_only;
+}
+
+function adanos_rsi_http_error($status) {
+    switch ($status) {
+        case 401:
+        case 403:
+            $admin = __('The API key is not valid or its plan does not cover this request.', 'adanos-market-sentiment-widgets');
+            break;
+        case 404:
+        case 422:
+            return new WP_Error('adanos_not_covered', __('No sentiment data is available for this symbol.', 'adanos-market-sentiment-widgets'));
+        case 429:
+            $admin = __('The request limit of the API plan is reached.', 'adanos-market-sentiment-widgets');
+            break;
+        default:
+            /* translators: %d is the HTTP status code. */
+            $admin = sprintf(__('The API answered with status %d.', 'adanos-market-sentiment-widgets'), $status);
+    }
+
+    return adanos_rsi_unavailable($admin);
+}
+
+/**
+ * Visitors see a neutral message. The reason is kept for the settings page.
+ */
+function adanos_rsi_unavailable($admin_message) {
+    update_option(
+        ADANOS_RSI_LAST_ERROR_OPTION,
+        array(
+            'time' => time(),
+            'message' => $admin_message,
+        ),
+        false
+    );
+
+    return new WP_Error('adanos_unavailable', __('Sentiment data is not available right now.', 'adanos-market-sentiment-widgets'));
+}
+
 function adanos_rsi_cached_get($namespace, $path, $query = array()) {
     $options = adanos_rsi_get_options();
     $cache_key = adanos_rsi_cache_key(
@@ -458,8 +606,16 @@ function adanos_rsi_cached_get($namespace, $path, $query = array()) {
     );
     $cached = get_transient($cache_key);
 
+    if (is_array($cached) && isset($cached['adanos_error'])) {
+        return new WP_Error($cached['adanos_error'], $cached['message']);
+    }
+
     if (false !== $cached) {
         return $cached;
+    }
+
+    if (adanos_rsi_cache_only()) {
+        return new WP_Error('adanos_unsigned', __('Please reload the page to load this widget.', 'adanos-market-sentiment-widgets'));
     }
 
     if (empty($options['api_key'])) {
@@ -478,31 +634,35 @@ function adanos_rsi_cached_get($namespace, $path, $query = array()) {
         )
     );
 
+    $status = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    $body = $status >= 200 && $status < 300 ? json_decode(wp_remote_retrieve_body($response), true) : null;
+
+    if (is_array($body)) {
+        adanos_rsi_store($cache_key, $body, absint($options['cache_ttl']));
+        if (false !== get_option(ADANOS_RSI_LAST_ERROR_OPTION)) {
+            delete_option(ADANOS_RSI_LAST_ERROR_OPTION);
+        }
+
+        return $body;
+    }
+
     if (is_wp_error($response)) {
-        return $response;
+        $error = adanos_rsi_unavailable($response->get_error_message());
+    } else {
+        $error = adanos_rsi_http_error($status);
     }
 
-    $status_code = wp_remote_retrieve_response_code($response);
-    if ($status_code < 200 || $status_code >= 300) {
-        return new WP_Error(
-            'adanos_http_error',
-            sprintf(
-                /* translators: %d is the HTTP status code. */
-                __('Adanos API request failed with status %d.', 'adanos-market-sentiment-widgets'),
-                absint($status_code)
-            )
-        );
-    }
+    // Remember failures for a short time, so a busy page does not repeat them on every view.
+    adanos_rsi_store(
+        $cache_key,
+        array(
+            'adanos_error' => $error->get_error_code(),
+            'message' => $error->get_error_message(),
+        ),
+        'adanos_not_covered' === $error->get_error_code() ? HOUR_IN_SECONDS : 5 * MINUTE_IN_SECONDS
+    );
 
-    $body = json_decode(wp_remote_retrieve_body($response), true);
-    if (!is_array($body)) {
-        return new WP_Error('adanos_invalid_json', __('Adanos API returned an invalid JSON payload.', 'adanos-market-sentiment-widgets'));
-    }
-
-    set_transient($cache_key, $body, absint($options['cache_ttl']));
-    adanos_rsi_register_cache_key($cache_key);
-
-    return $body;
+    return $error;
 }
 
 function adanos_rsi_source_specs() {
@@ -512,6 +672,8 @@ function adanos_rsi_source_specs() {
             'stock_path' => '/reddit/stocks/v1/stock/%s',
             'explain_path' => '/reddit/stocks/v1/stock/%s/explain',
             'trending_path' => '/reddit/stocks/v1/trending',
+            'market_path' => '/reddit/stocks/v1/market-sentiment',
+            'compare_path' => '/reddit/stocks/v1/compare',
             'trending_type' => 'stock',
             'activity_field' => 'mentions',
             'activity_label' => __('Mentions', 'adanos-market-sentiment-widgets'),
@@ -521,7 +683,10 @@ function adanos_rsi_source_specs() {
         'x' => array(
             'label' => 'X.com',
             'stock_path' => '/x/stocks/v1/stock/%s',
+            'explain_path' => '/x/stocks/v1/stock/%s/explain',
             'trending_path' => '/x/stocks/v1/trending',
+            'market_path' => '/x/stocks/v1/market-sentiment',
+            'compare_path' => '/x/stocks/v1/compare',
             'trending_type' => 'stock',
             'activity_field' => 'mentions',
             'activity_label' => __('Mentions', 'adanos-market-sentiment-widgets'),
@@ -533,6 +698,8 @@ function adanos_rsi_source_specs() {
             'stock_path' => '/news/stocks/v1/stock/%s',
             'explain_path' => '/news/stocks/v1/stock/%s/explain',
             'trending_path' => '/news/stocks/v1/trending',
+            'market_path' => '/news/stocks/v1/market-sentiment',
+            'compare_path' => '/news/stocks/v1/compare',
             'trending_type' => 'stock',
             'activity_field' => 'mentions',
             'activity_label' => __('Mentions', 'adanos-market-sentiment-widgets'),
@@ -543,16 +710,20 @@ function adanos_rsi_source_specs() {
             'label' => 'Polymarket',
             'stock_path' => '/polymarket/stocks/v1/stock/%s',
             'trending_path' => '/polymarket/stocks/v1/trending',
+            'market_path' => '/polymarket/stocks/v1/market-sentiment',
+            'compare_path' => '/polymarket/stocks/v1/compare',
             'trending_type' => 'stock',
             'activity_field' => 'trade_count',
             'activity_label' => __('Trades', 'adanos-market-sentiment-widgets'),
-            'summary_field' => 'total_liquidity',
-            'summary_label' => __('Liquidity', 'adanos-market-sentiment-widgets'),
+            'summary_field' => 'unique_traders',
+            'summary_label' => __('Traders', 'adanos-market-sentiment-widgets'),
         ),
         'crypto' => array(
             'label' => 'Reddit Crypto',
             'stock_path' => '/reddit/crypto/v1/token/%s',
             'trending_path' => '/reddit/crypto/v1/trending',
+            'market_path' => '/reddit/crypto/v1/market-sentiment',
+            'compare_path' => '/reddit/crypto/v1/compare',
             'activity_field' => 'mentions',
             'activity_label' => __('Mentions', 'adanos-market-sentiment-widgets'),
             'summary_field' => 'subreddit_count',
@@ -576,7 +747,24 @@ function adanos_rsi_sanitize_source($value) {
 }
 
 function adanos_rsi_sanitize_theme($value) {
-    return 'dark' === sanitize_key($value) ? 'dark' : 'light';
+    $theme = sanitize_key($value);
+
+    return in_array($theme, array('dark', 'auto'), true) ? $theme : 'light';
+}
+
+/**
+ * The API accepts letters, digits and, for stocks, a dot before the country suffix.
+ */
+function adanos_rsi_sanitize_symbol($value) {
+    $symbol = strtoupper(ltrim(trim((string) $value), '$'));
+
+    return preg_match('/^[A-Z0-9.]{1,32}$/', $symbol) ? $symbol : '';
+}
+
+function adanos_rsi_sanitize_symbols($value) {
+    $symbols = array_map('adanos_rsi_sanitize_symbol', explode(',', (string) $value));
+
+    return array_slice(array_values(array_unique(array_filter($symbols, 'strlen'))), 0, 10);
 }
 
 function adanos_rsi_sanitize_speed($value) {
@@ -644,91 +832,108 @@ function adanos_rsi_date_window_query($days) {
 }
 
 function adanos_rsi_extract_activity_value($data, $spec) {
-    if (isset($data[$spec['activity_field']])) {
-        return $data[$spec['activity_field']];
-    }
+    $value = isset($data[$spec['activity_field']]) ? $data[$spec['activity_field']] : null;
 
-    if (!empty($spec['activity_fallback']) && isset($data[$spec['activity_fallback']])) {
-        return $data[$spec['activity_fallback']];
-    }
-
-    return 0;
+    return is_numeric($value) ? $value + 0 : null;
 }
 
-function adanos_rsi_extract_trend_history($data, $source) {
+/**
+ * Most mentions are neutral, so the bullish share is weighed against the bearish share, never
+ * against 50%. A gap of up to 2 points counts as neutral, as on adanos.com.
+ */
+function adanos_rsi_sentiment_side($data) {
+    if (!isset($data['bullish_pct'], $data['bearish_pct'])) {
+        return '';
+    }
+
+    $gap = round((float) $data['bullish_pct']) - round((float) $data['bearish_pct']);
+    if ($gap > 2) {
+        return 'bullish';
+    }
+
+    return $gap < -2 ? 'bearish' : 'neutral';
+}
+
+function adanos_rsi_label($value) {
+    $labels = array(
+        'bullish' => __('Bullish', 'adanos-market-sentiment-widgets'),
+        'bearish' => __('Bearish', 'adanos-market-sentiment-widgets'),
+        'neutral' => __('Neutral', 'adanos-market-sentiment-widgets'),
+        'rising' => __('Rising', 'adanos-market-sentiment-widgets'),
+        'falling' => __('Falling', 'adanos-market-sentiment-widgets'),
+        'stable' => __('Stable', 'adanos-market-sentiment-widgets'),
+    );
+
+    return isset($labels[$value]) ? $labels[$value] : '';
+}
+
+/**
+ * Fields that every row and every card share.
+ */
+function adanos_rsi_common_fields($data, $spec) {
+    return array(
+        'buzz_score' => isset($data['buzz_score']) ? round((float) $data['buzz_score'], 1) : null,
+        'bullish_pct' => isset($data['bullish_pct']) ? round((float) $data['bullish_pct'], 1) : null,
+        'bearish_pct' => isset($data['bearish_pct']) ? round((float) $data['bearish_pct'], 1) : null,
+        'sentiment' => adanos_rsi_sentiment_side($data),
+        'trend' => !empty($data['trend']) ? sanitize_text_field($data['trend']) : '',
+        'activity_value' => adanos_rsi_extract_activity_value($data, $spec),
+        'trend_history' => adanos_rsi_extract_trend_history($data),
+    );
+}
+
+function adanos_rsi_asset_row($item, $spec) {
+    $symbol = !empty($item['ticker']) ? $item['ticker'] : (!empty($item['symbol']) ? $item['symbol'] : '');
+    $name = !empty($item['company_name']) ? $item['company_name'] : (!empty($item['name']) ? $item['name'] : '');
+
+    return array_merge(
+        array(
+            'ticker' => sanitize_text_field($symbol),
+            'company_name' => sanitize_text_field($name),
+        ),
+        adanos_rsi_common_fields($item, $spec)
+    );
+}
+
+/**
+ * Daily buzz scores up to yesterday, oldest first. Today is left out because its day is not over:
+ * it would make every line drop at the end. All windows end today.
+ */
+function adanos_rsi_extract_trend_history($data) {
+    // One value per day, oldest first, the last one is today.
     if (!empty($data['trend_history']) && is_array($data['trend_history'])) {
-        return array_values(array_filter(array_map('floatval', $data['trend_history']), 'is_finite'));
+        return array_map('floatval', array_values(array_filter(array_slice($data['trend_history'], 0, -1), 'is_numeric')));
     }
 
-    if (empty($data['daily_trend']) || !is_array($data['daily_trend'])) {
-        return array();
-    }
-
-    $field = 'mentions';
-    if ('polymarket' === $source) {
-        $field = 'trade_count';
-    }
-
+    // Newest first, and days without activity have no entry.
     $history = array();
-    foreach ($data['daily_trend'] as $entry) {
-        if (isset($entry['buzz_score']) && is_numeric($entry['buzz_score'])) {
-            $history[] = (float) $entry['buzz_score'];
-            continue;
-        }
-
-        if (isset($entry[$field]) && is_numeric($entry[$field])) {
-            $history[] = (float) $entry[$field];
+    foreach (!empty($data['daily_trend']) && is_array($data['daily_trend']) ? $data['daily_trend'] : array() as $entry) {
+        if (isset($entry['date'], $entry['buzz_score']) && is_numeric($entry['buzz_score']) && $entry['date'] < gmdate('Y-m-d')) {
+            $history[(string) $entry['date']] = (float) $entry['buzz_score'];
         }
     }
+    ksort($history);
 
-    return $history;
+    return array_values($history);
 }
 
-function adanos_rsi_build_explanation($source, $ticker, $detail, $spec) {
+function adanos_rsi_build_explanation($source, $payload, $spec) {
     if (!empty($spec['explain_path'])) {
-        $payload = adanos_rsi_cached_get(
+        $explain = adanos_rsi_cached_get(
             'explain_' . $source,
-            sprintf($spec['explain_path'], rawurlencode($ticker))
+            sprintf($spec['explain_path'], rawurlencode($payload['ticker']))
         );
 
-        if (!is_wp_error($payload) && !empty($payload['explanation'])) {
-            return sanitize_text_field($payload['explanation']);
+        if (!is_wp_error($explain) && !empty($explain['explanation'])) {
+            return sanitize_text_field($explain['explanation']);
         }
     }
 
-    $trend = !empty($detail['trend']) ? sanitize_text_field($detail['trend']) : __('stable', 'adanos-market-sentiment-widgets');
-    $activity = adanos_rsi_extract_activity_value($detail, $spec);
-    $bullish_pct = isset($detail['bullish_pct']) ? (float) $detail['bullish_pct'] : null;
-    $tone = __('mixed', 'adanos-market-sentiment-widgets');
-
-    if (null !== $bullish_pct) {
-        if ($bullish_pct >= 55) {
-            $tone = __('bullish', 'adanos-market-sentiment-widgets');
-        } elseif ($bullish_pct <= 45) {
-            $tone = __('bearish', 'adanos-market-sentiment-widgets');
-        } else {
-            $tone = __('neutral', 'adanos-market-sentiment-widgets');
-        }
-    }
-
-    return sprintf(
-        /* translators: 1: source label, 2: ticker, 3: tone, 4: activity count, 5: activity label, 6: trend */
-        __('%1$s sentiment for %2$s is currently %3$s with %4$s %5$s. Momentum is %6$s in the latest tracking window.', 'adanos-market-sentiment-widgets'),
-        $spec['label'],
-        $ticker,
-        $tone,
-        number_format_i18n((float) $activity, adanos_rsi_numeric_decimals($activity)),
-        strtolower((string) $spec['activity_label']),
-        $trend
-    );
+    return adanos_rsi_build_stock_summary($payload, 'sentence');
 }
 
 function adanos_rsi_get_stock_widget_payload($source, $ticker, $days, $show_explanation) {
     $specs = adanos_rsi_source_specs();
-    if (!isset($specs[$source])) {
-        return new WP_Error('adanos_invalid_source', __('Invalid retail sentiment source.', 'adanos-market-sentiment-widgets'));
-    }
-
     $spec = $specs[$source];
     $detail = adanos_rsi_cached_get(
         'stock_' . $source,
@@ -740,39 +945,37 @@ function adanos_rsi_get_stock_widget_payload($source, $ticker, $days, $show_expl
         return $detail;
     }
 
-    $activity_value = adanos_rsi_extract_activity_value($detail, $spec);
     $summary_value = isset($detail[$spec['summary_field']]) ? $detail[$spec['summary_field']] : null;
 
-    $asset_name = '';
-    if (!empty($detail['company_name'])) {
-        $asset_name = sanitize_text_field($detail['company_name']);
-    } elseif (!empty($detail['name'])) {
-        $asset_name = sanitize_text_field($detail['name']);
+    // The API can answer under another symbol than the one requested, for example GOOGL for GOOG.
+    $payload = adanos_rsi_asset_row($detail, $spec);
+    if ('' === $payload['ticker']) {
+        $payload['ticker'] = $ticker;
     }
 
-    return array(
-        'ticker' => strtoupper($ticker),
-        'company_name' => $asset_name,
-        'source' => $source,
-        'source_label' => $spec['label'],
-        'buzz_score' => isset($detail['buzz_score']) ? round((float) $detail['buzz_score'], 1) : null,
-        'bullish_pct' => isset($detail['bullish_pct']) ? round((float) $detail['bullish_pct'], 1) : null,
-        'trend' => !empty($detail['trend']) ? sanitize_text_field($detail['trend']) : 'stable',
-        'activity_label' => $spec['activity_label'],
-        'activity_value' => is_numeric($activity_value) ? $activity_value + 0 : 0,
-        'summary_label' => $spec['summary_label'],
-        'summary_value' => is_numeric($summary_value) ? $summary_value + 0 : null,
-        'trend_history' => adanos_rsi_extract_trend_history($detail, $source),
-        'explanation' => $show_explanation ? adanos_rsi_build_explanation($source, strtoupper($ticker), $detail, $spec) : '',
+    $payload = array_merge(
+        $payload,
+        array(
+            'found' => !isset($detail['found']) || (bool) $detail['found'],
+            'days' => $days,
+            'source' => $source,
+            'source_label' => $spec['label'],
+            'activity_label' => $spec['activity_label'],
+            'summary_label' => $spec['summary_label'],
+            'summary_value' => is_numeric($summary_value) ? $summary_value + 0 : null,
+            'explanation' => '',
+        )
     );
+
+    if ($show_explanation && $payload['found']) {
+        $payload['explanation'] = adanos_rsi_build_explanation($source, $payload, $spec);
+    }
+
+    return $payload;
 }
 
 function adanos_rsi_get_trending_widget_payload($source, $days, $limit) {
     $specs = adanos_rsi_source_specs();
-    if (!isset($specs[$source])) {
-        return new WP_Error('adanos_invalid_source', __('Invalid retail sentiment source.', 'adanos-market-sentiment-widgets'));
-    }
-
     $spec = $specs[$source];
     $query = adanos_rsi_date_window_query($days);
     $query['limit'] = $limit;
@@ -781,51 +984,62 @@ function adanos_rsi_get_trending_widget_payload($source, $days, $limit) {
         $query['type'] = $spec['trending_type'];
     }
 
-    $payload = adanos_rsi_cached_get(
-        'trending_' . $source,
-        $spec['trending_path'],
-        $query
-    );
+    $payload = adanos_rsi_cached_get('trending_' . $source, $spec['trending_path'], $query);
 
+    return is_wp_error($payload) ? $payload : adanos_rsi_rows_payload($source, $payload, $days);
+}
+
+function adanos_rsi_get_compare_widget_payload($source, $symbols, $days) {
+    $specs = adanos_rsi_source_specs();
+    $spec = $specs[$source];
+    $list = 'crypto' === $source ? 'symbols' : 'tickers';
+    $query = adanos_rsi_date_window_query($days);
+    $query[$list] = implode(',', $symbols);
+
+    $payload = adanos_rsi_cached_get('compare_' . $source, $spec['compare_path'], $query);
     if (is_wp_error($payload)) {
         return $payload;
     }
 
+    $rows = 'crypto' === $source ? 'tokens' : 'stocks';
+
+    return adanos_rsi_rows_payload($source, isset($payload[$rows]) ? $payload[$rows] : array(), $days);
+}
+
+function adanos_rsi_rows_payload($source, $items, $days) {
+    $specs = adanos_rsi_source_specs();
     $rows = array();
-    foreach ((array) $payload as $item) {
-        $symbol = '';
-        if (!empty($item['ticker'])) {
-            $symbol = sanitize_text_field($item['ticker']);
-        } elseif (!empty($item['symbol'])) {
-            $symbol = sanitize_text_field($item['symbol']);
+
+    foreach ((array) $items as $item) {
+        $row = adanos_rsi_asset_row((array) $item, $specs[$source]);
+        if ('' !== $row['ticker']) {
+            $rows[] = $row;
         }
-
-        if ('' === $symbol) {
-            continue;
-        }
-
-        $activity_value = adanos_rsi_extract_activity_value($item, $spec);
-
-        $rows[] = array(
-            'ticker' => $symbol,
-            'company_name' => !empty($item['company_name'])
-                ? sanitize_text_field($item['company_name'])
-                : (!empty($item['name']) ? sanitize_text_field($item['name']) : ''),
-            'buzz_score' => isset($item['buzz_score']) ? round((float) $item['buzz_score'], 1) : 0.0,
-            'bullish_pct' => isset($item['bullish_pct']) ? round((float) $item['bullish_pct'], 1) : null,
-            'trend' => !empty($item['trend']) ? sanitize_text_field($item['trend']) : 'stable',
-            'activity_value' => is_numeric($activity_value) ? $activity_value + 0 : 0,
-            'trend_history' => !empty($item['trend_history']) && is_array($item['trend_history'])
-                ? array_values(array_filter(array_map('floatval', $item['trend_history']), 'is_finite'))
-                : array(),
-        );
     }
 
     return array(
         'source' => $source,
-        'source_label' => $spec['label'],
-        'activity_label' => $spec['activity_label'],
+        'source_label' => $specs[$source]['label'],
+        'activity_label' => $specs[$source]['activity_label'],
+        'days' => $days,
         'rows' => $rows,
+    );
+}
+
+function adanos_rsi_get_market_widget_payload($source, $days) {
+    $specs = adanos_rsi_source_specs();
+    $spec = $specs[$source];
+    $market = adanos_rsi_cached_get('market_' . $source, $spec['market_path'], adanos_rsi_date_window_query($days));
+
+    if (is_wp_error($market)) {
+        return $market;
+    }
+
+    $drivers = isset($market['drivers']) ? $market['drivers'] : array();
+
+    return array_merge(
+        adanos_rsi_rows_payload($source, $drivers, $days),
+        adanos_rsi_common_fields($market, $spec)
     );
 }
 
@@ -852,6 +1066,7 @@ function adanos_rsi_normalize_metric_field($field) {
         'symbol' => 'ticker',
         'buzz' => 'buzz_score',
         'bullish' => 'bullish_pct',
+        'bearish' => 'bearish_pct',
         'mentions' => 'activity_value',
         'trades' => 'activity_value',
         'activity' => 'activity_value',
@@ -878,10 +1093,15 @@ function adanos_rsi_format_stock_metric($payload, $field) {
                 : '';
         case 'bullish_pct':
             return isset($payload['bullish_pct']) && null !== $payload['bullish_pct']
-                ? adanos_rsi_format_numeric_value($payload['bullish_pct'], 1) . '%'
+                ? adanos_rsi_format_numeric_value($payload['bullish_pct'], adanos_rsi_numeric_decimals($payload['bullish_pct'])) . '%'
                 : '';
+        case 'bearish_pct':
+            return isset($payload['bearish_pct']) && null !== $payload['bearish_pct']
+                ? adanos_rsi_format_numeric_value($payload['bearish_pct'], adanos_rsi_numeric_decimals($payload['bearish_pct'])) . '%'
+                : '';
+        case 'sentiment':
         case 'trend':
-            return isset($payload['trend']) ? ucfirst((string) $payload['trend']) : '';
+            return isset($payload[$field]) ? adanos_rsi_label($payload[$field]) : '';
         case 'activity_value':
             if (!isset($payload['activity_value'])) {
                 return '';
@@ -895,10 +1115,6 @@ function adanos_rsi_format_stock_metric($payload, $field) {
         case 'summary_value':
             if (!isset($payload['summary_value']) || null === $payload['summary_value']) {
                 return '';
-            }
-
-            if ('Liquidity' === (string) $payload['summary_label']) {
-                return '$' . adanos_rsi_format_numeric_value($payload['summary_value'], 0);
             }
 
             return adanos_rsi_format_numeric_value($payload['summary_value'], adanos_rsi_numeric_decimals($payload['summary_value']));
@@ -930,39 +1146,57 @@ function adanos_rsi_join_text_list($items) {
 }
 
 function adanos_rsi_build_stock_summary($payload, $format) {
-    $ticker = adanos_rsi_format_stock_metric($payload, 'ticker');
-    $source_label = adanos_rsi_format_stock_metric($payload, 'source_label');
-    $buzz = adanos_rsi_format_stock_metric($payload, 'buzz_score');
-    $bullish = adanos_rsi_format_stock_metric($payload, 'bullish_pct');
-    $activity = adanos_rsi_format_stock_metric($payload, 'activity_value');
-    $activity_label = strtolower(adanos_rsi_format_stock_metric($payload, 'activity_label'));
-    $trend = strtolower(adanos_rsi_format_stock_metric($payload, 'trend'));
-
     if ('explanation' === $format && !empty($payload['explanation'])) {
         return (string) $payload['explanation'];
     }
 
+    $ticker = adanos_rsi_format_stock_metric($payload, 'ticker');
+    $source_label = adanos_rsi_format_stock_metric($payload, 'source_label');
+    $buzz = adanos_rsi_format_stock_metric($payload, 'buzz_score');
+
+    if ('' === $buzz) {
+        return sprintf(
+            /* translators: 1: source label, 2: ticker */
+            __('There is no recent %1$s activity for %2$s.', 'adanos-market-sentiment-widgets'),
+            $source_label,
+            $ticker
+        );
+    }
+
+    $activity = adanos_rsi_format_stock_metric($payload, 'activity_value') . ' ' . strtolower(adanos_rsi_format_stock_metric($payload, 'activity_label'));
+    $trend = strtolower(adanos_rsi_format_stock_metric($payload, 'trend'));
+    $bullish = adanos_rsi_format_stock_metric($payload, 'bullish_pct');
+    $bearish = adanos_rsi_format_stock_metric($payload, 'bearish_pct');
+
+    // Without a rated mention the API reports activity but no sentiment.
+    $sentiment = '' === $bullish || '' === $bearish
+        ? __('no rated sentiment', 'adanos-market-sentiment-widgets')
+        : sprintf(
+            /* translators: 1: bullish percentage, 2: bearish percentage */
+            __('%1$s bullish against %2$s bearish', 'adanos-market-sentiment-widgets'),
+            $bullish,
+            $bearish
+        );
+
     if ('brief' === $format) {
         return sprintf(
-            /* translators: 1: buzz, 2: bullish percentage, 3: activity count, 4: activity label, 5: trend */
-            __('%1$s buzz, %2$s bullish, %3$s %4$s, %5$s trend.', 'adanos-market-sentiment-widgets'),
+            /* translators: 1: buzz, 2: sentiment, 3: activity with its label, 4: trend */
+            __('%1$s buzz, %2$s, %3$s, %4$s trend.', 'adanos-market-sentiment-widgets'),
             $buzz,
-            $bullish,
+            $sentiment,
             $activity,
-            $activity_label,
             $trend
         );
     }
 
     return sprintf(
-        /* translators: 1: ticker, 2: source label, 3: buzz, 4: bullish percentage, 5: activity count, 6: activity label, 7: trend */
-        __('%1$s has a %3$s %2$s buzz score, %4$s bullish sentiment, %5$s %6$s, and a %7$s trend.', 'adanos-market-sentiment-widgets'),
+        /* translators: 1: ticker, 2: buzz, 3: source label, 4: activity with its label, 5: sentiment, 6: trend */
+        __('%1$s has a buzz score of %2$s on %3$s with %4$s: %5$s, and a %6$s trend.', 'adanos-market-sentiment-widgets'),
         $ticker,
-        $source_label,
         $buzz,
-        $bullish,
+        $source_label,
         $activity,
-        $activity_label,
+        $sentiment,
         $trend
     );
 }
@@ -1011,69 +1245,136 @@ function adanos_rsi_build_trending_text($payload, $format) {
     );
 }
 
-function adanos_rsi_rest_response_from_error($error) {
+function adanos_rsi_rest_response($payload) {
+    if (!is_wp_error($payload)) {
+        return rest_ensure_response($payload);
+    }
+
+    $statuses = array(
+        'adanos_unsigned' => 403,
+        'adanos_not_covered' => 404,
+    );
+    $code = $payload->get_error_code();
+
     return new WP_REST_Response(
-        array(
-            'message' => $error->get_error_message(),
-        ),
-        500
+        array('message' => $payload->get_error_message()),
+        isset($statuses[$code]) ? $statuses[$code] : 503
     );
 }
 
-function adanos_rsi_rest_stock_sentiment(WP_REST_Request $request) {
-    $source = adanos_rsi_sanitize_source($request->get_param('source'));
-    $ticker = strtoupper(sanitize_text_field((string) $request->get_param('ticker')));
-    $days = adanos_rsi_sanitize_period($request->get_param('days'));
-    $show_explanation = adanos_rsi_sanitize_bool($request->get_param('show_explanation'), true);
+/**
+ * Signature of one widget request. Only widgets that this site rendered carry it, so visitors
+ * cannot spend the API quota on symbols or periods of their choice.
+ */
+function adanos_rsi_signature($params) {
+    ksort($params);
 
-    if ('' === $ticker) {
-        return new WP_REST_Response(array('message' => __('Missing ticker parameter.', 'adanos-market-sentiment-widgets')), 400);
-    }
-
-    $payload = adanos_rsi_get_stock_widget_payload($source, $ticker, $days, $show_explanation);
-    if (is_wp_error($payload)) {
-        return adanos_rsi_rest_response_from_error($payload);
-    }
-
-    return rest_ensure_response($payload);
+    return substr(wp_hash('adanos_rsi|' . wp_json_encode(array_map('strval', $params)), 'nonce'), 0, 20);
 }
 
-function adanos_rsi_rest_trending(WP_REST_Request $request) {
-    $source = adanos_rsi_sanitize_source($request->get_param('source'));
-    $days = adanos_rsi_sanitize_period($request->get_param('days'));
-    $limit = adanos_rsi_sanitize_limit($request->get_param('limit'), 5, 20, 10);
+/**
+ * Cleans the parameters of one route. The renderer signs them and the REST route checks them,
+ * so both must come from here.
+ */
+function adanos_rsi_request_params($route, $raw) {
+    $raw = wp_parse_args($raw, array('source' => '', 'days' => 7, 'ticker' => '', 'symbols' => '', 'limit' => 10, 'show_explanation' => 'true'));
+    $params = array(
+        'route' => $route,
+        'source' => adanos_rsi_sanitize_source($raw['source']),
+        'days' => adanos_rsi_sanitize_period($raw['days']),
+    );
 
-    $payload = adanos_rsi_get_trending_widget_payload($source, $days, $limit);
-    if (is_wp_error($payload)) {
-        return adanos_rsi_rest_response_from_error($payload);
+    if ('stock-sentiment' === $route) {
+        $params['ticker'] = adanos_rsi_sanitize_symbol($raw['ticker']);
+        $params['show_explanation'] = adanos_rsi_sanitize_bool($raw['show_explanation'], true) ? 'true' : 'false';
+    } elseif ('compare' === $route) {
+        $params['symbols'] = implode(',', adanos_rsi_sanitize_symbols($raw['symbols']));
+    } elseif ('trending' === $route) {
+        $params['limit'] = adanos_rsi_sanitize_limit($raw['limit'], 5, 20, 10);
     }
 
-    return rest_ensure_response($payload);
+    return $params;
+}
+
+function adanos_rsi_rest_handle(WP_REST_Request $request) {
+    $route = substr($request->get_route(), strlen('/adanos-rsi/v1/'));
+    $raw = array();
+    foreach (array('source', 'days', 'ticker', 'symbols', 'limit', 'show_explanation') as $name) {
+        if (is_scalar($request->get_param($name))) {
+            $raw[$name] = (string) $request->get_param($name);
+        }
+    }
+
+    $params = adanos_rsi_request_params($route, $raw);
+    $signature = $request->get_param('sig');
+
+    // Pages cached before 0.8.0 carry no signature. They still get what is already cached.
+    adanos_rsi_cache_only(!is_string($signature) || !hash_equals(adanos_rsi_signature($params), $signature));
+
+    switch ($route) {
+        case 'stock-sentiment':
+            $payload = adanos_rsi_get_stock_widget_payload($params['source'], $params['ticker'], $params['days'], 'true' === $params['show_explanation']);
+            break;
+        case 'compare':
+            $payload = adanos_rsi_get_compare_widget_payload($params['source'], explode(',', $params['symbols']), $params['days']);
+            break;
+        case 'market':
+            $payload = adanos_rsi_get_market_widget_payload($params['source'], $params['days']);
+            break;
+        default:
+            $payload = adanos_rsi_get_trending_widget_payload($params['source'], $params['days'], $params['limit']);
+    }
+
+    adanos_rsi_cache_only(false);
+
+    return adanos_rsi_rest_response($payload);
 }
 
 function adanos_rsi_register_rest_routes() {
-    register_rest_route(
-        'adanos-rsi/v1',
-        '/stock-sentiment',
-        array(
-            'methods' => WP_REST_Server::READABLE,
-            'callback' => 'adanos_rsi_rest_stock_sentiment',
-            'permission_callback' => '__return_true',
-        )
-    );
-
-    register_rest_route(
-        'adanos-rsi/v1',
-        '/trending',
-        array(
-            'methods' => WP_REST_Server::READABLE,
-            'callback' => 'adanos_rsi_rest_trending',
-            'permission_callback' => '__return_true',
-        )
-    );
+    foreach (array('stock-sentiment', 'trending', 'market', 'compare') as $route) {
+        register_rest_route(
+            'adanos-rsi/v1',
+            '/' . $route,
+            array(
+                'methods' => WP_REST_Server::READABLE,
+                'callback' => 'adanos_rsi_rest_handle',
+                'permission_callback' => '__return_true',
+            )
+        );
+    }
 }
 
 add_action('rest_api_init', 'adanos_rsi_register_rest_routes');
+
+/**
+ * Texts of the widget script, so translations from WordPress.org reach the widgets too.
+ */
+function adanos_rsi_widget_text() {
+    return array(
+        'loading' => __('Loading sentiment data…', 'adanos-market-sentiment-widgets'),
+        'failed' => __('Sentiment data is not available right now.', 'adanos-market-sentiment-widgets'),
+        'empty' => __('No recent activity.', 'adanos-market-sentiment-widgets'),
+        'topMovers' => __('Top movers', 'adanos-market-sentiment-widgets'),
+        'compare' => __('Sentiment comparison', 'adanos-market-sentiment-widgets'),
+        'market' => __('Market mood', 'adanos-market-sentiment-widgets'),
+        'drivers' => __('Most discussed', 'adanos-market-sentiment-widgets'),
+        'buzz' => __('Buzz', 'adanos-market-sentiment-widgets'),
+        'buzzScore' => __('Buzz score', 'adanos-market-sentiment-widgets'),
+        'sentiment' => __('Sentiment', 'adanos-market-sentiment-widgets'),
+        'trend' => __('Trend', 'adanos-market-sentiment-widgets'),
+        'asset' => __('Asset', 'adanos-market-sentiment-widgets'),
+        'summary' => __('Trend summary', 'adanos-market-sentiment-widgets'),
+        'buzzHistory' => __('Buzz per day', 'adanos-market-sentiment-widgets'),
+        /* translators: 1: bullish percentage, 2: bearish percentage */
+        'split' => __('%1$s%% bullish, %2$s%% bearish', 'adanos-market-sentiment-widgets'),
+        'bullish' => adanos_rsi_label('bullish'),
+        'bearish' => adanos_rsi_label('bearish'),
+        'neutral' => adanos_rsi_label('neutral'),
+        'rising' => adanos_rsi_label('rising'),
+        'falling' => adanos_rsi_label('falling'),
+        'stable' => adanos_rsi_label('stable'),
+    );
+}
 
 function adanos_rsi_register_assets() {
     wp_register_script(
@@ -1089,6 +1390,8 @@ function adanos_rsi_register_assets() {
         'adanosRsiConfig',
         array(
             'restBase' => esc_url_raw(rest_url('adanos-rsi/v1/')),
+            'locale' => str_replace('_', '-', get_locale()),
+            'text' => adanos_rsi_widget_text(),
         )
     );
 
@@ -1113,24 +1416,44 @@ function adanos_rsi_render_error($message) {
     return '<div class="adanos-rsi-widget-error"><p>' . esc_html($message) . '</p></div>';
 }
 
-function adanos_rsi_render_widget($tag_name, $attributes, $width) {
+/**
+ * @param string $tag_name Custom element.
+ * @param string $route    REST route that feeds it.
+ * @param array  $raw      Request parameters as written by the author.
+ * @param array  $display  Attributes that only change the look.
+ */
+function adanos_rsi_render_widget($tag_name, $route, $raw, $display, $width) {
     adanos_rsi_enqueue_assets();
+
+    $params = adanos_rsi_request_params($route, $raw);
+    $attributes = array_merge($params, $display, array('sig' => adanos_rsi_signature($params)));
+    unset($attributes['route']);
 
     $parts = array();
     foreach ($attributes as $name => $value) {
-        if ('' === (string) $value) {
-            continue;
-        }
-
-        $parts[] = sprintf('%s="%s"', esc_attr($name), esc_attr($value));
+        $parts[] = sprintf('%s="%s"', esc_attr(str_replace('_', '-', $name)), esc_attr($value));
     }
 
-    return sprintf(
-        '<div class="adanos-rsi-widget-wrapper" style="width:%1$s;"><%2$s %3$s></%2$s></div>',
-        esc_attr($width),
-        $tag_name,
-        implode(' ', $parts)
+    $options = adanos_rsi_get_options();
+    $attribution = empty($options['show_attribution']) ? '' : sprintf(
+        '<p class="adanos-rsi-attribution"><a href="https://adanos.com/" target="_blank" rel="nofollow noopener">%s</a></p>',
+        esc_html__('Market sentiment by Adanos', 'adanos-market-sentiment-widgets')
     );
+
+    return sprintf(
+        '<div class="adanos-rsi-widget-wrapper" style="width:%1$s;"><%2$s %3$s></%2$s>%4$s</div>',
+        esc_attr(adanos_rsi_sanitize_dimension($width)),
+        $tag_name,
+        implode(' ', $parts),
+        $attribution
+    );
+}
+
+/**
+ * Text shortcodes sit inside sentences, so readers see nothing on an error. Authors see the reason.
+ */
+function adanos_rsi_text_error($message) {
+    return current_user_can('edit_posts') ? '[' . esc_html($message) . ']' : '';
 }
 
 function adanos_rsi_shortcode_stock_sentiment($atts) {
@@ -1148,8 +1471,7 @@ function adanos_rsi_shortcode_stock_sentiment($atts) {
         'adanos'
     );
 
-    $symbol = !empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker'];
-    $symbol = strtoupper(sanitize_text_field($symbol));
+    $symbol = adanos_rsi_sanitize_symbol(!empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker']);
 
     if ('' === $symbol) {
         return adanos_rsi_render_error(__('Please provide a stock ticker or crypto symbol via symbol="AAPL" or symbol="BTC".', 'adanos-market-sentiment-widgets'));
@@ -1157,14 +1479,15 @@ function adanos_rsi_shortcode_stock_sentiment($atts) {
 
     return adanos_rsi_render_widget(
         'adanos-stock-sentiment',
+        'stock-sentiment',
         array(
             'ticker' => $symbol,
-            'source' => adanos_rsi_sanitize_source($atts['source']),
-            'theme' => adanos_rsi_sanitize_theme($atts['theme']),
-            'show-explanation' => adanos_rsi_sanitize_bool($atts['show_explanation']) ? 'true' : 'false',
-            'days' => adanos_rsi_sanitize_period($atts['days']),
+            'source' => $atts['source'],
+            'show_explanation' => $atts['show_explanation'],
+            'days' => $atts['days'],
         ),
-        adanos_rsi_sanitize_dimension($atts['width'])
+        array('theme' => adanos_rsi_sanitize_theme($atts['theme'])),
+        $atts['width']
     );
 }
 
@@ -1175,6 +1498,7 @@ function adanos_rsi_shortcode_ticker_tape($atts) {
             'theme' => 'light',
             'width' => '100%',
             'limit' => 10,
+            'days' => 7,
             'speed' => 'normal',
         ),
         $atts,
@@ -1183,13 +1507,13 @@ function adanos_rsi_shortcode_ticker_tape($atts) {
 
     return adanos_rsi_render_widget(
         'adanos-ticker-tape',
+        'trending',
+        $atts,
         array(
-            'source' => adanos_rsi_sanitize_source($atts['source']),
             'theme' => adanos_rsi_sanitize_theme($atts['theme']),
-            'limit' => adanos_rsi_sanitize_limit($atts['limit'], 5, 20, 10),
             'speed' => adanos_rsi_sanitize_speed($atts['speed']),
         ),
-        adanos_rsi_sanitize_dimension($atts['width'])
+        $atts['width']
     );
 }
 
@@ -1200,23 +1524,74 @@ function adanos_rsi_shortcode_top_movers($atts) {
             'theme' => 'light',
             'width' => '100%',
             'limit' => 10,
-            'period' => 1,
+            'period' => 7,
             'show_logos' => 'true',
         ),
         $atts,
         'adanos_top_movers'
     );
+    $atts['days'] = $atts['period'];
 
     return adanos_rsi_render_widget(
         'adanos-top-movers',
+        'trending',
+        $atts,
         array(
-            'source' => adanos_rsi_sanitize_source($atts['source']),
             'theme' => adanos_rsi_sanitize_theme($atts['theme']),
-            'limit' => adanos_rsi_sanitize_limit($atts['limit'], 5, 15, 10),
-            'period' => adanos_rsi_sanitize_period($atts['period']),
             'show-logos' => adanos_rsi_sanitize_bool($atts['show_logos']) ? 'true' : 'false',
         ),
-        adanos_rsi_sanitize_dimension($atts['width'])
+        $atts['width']
+    );
+}
+
+function adanos_rsi_shortcode_market($atts) {
+    $atts = shortcode_atts(
+        array(
+            'source' => 'reddit',
+            'theme' => 'light',
+            'width' => '100%',
+            'days' => 7,
+            'show_drivers' => 'true',
+        ),
+        $atts,
+        'adanos_market'
+    );
+
+    return adanos_rsi_render_widget(
+        'adanos-market-mood',
+        'market',
+        $atts,
+        array(
+            'theme' => adanos_rsi_sanitize_theme($atts['theme']),
+            'show-drivers' => adanos_rsi_sanitize_bool($atts['show_drivers']) ? 'true' : 'false',
+        ),
+        $atts['width']
+    );
+}
+
+function adanos_rsi_shortcode_compare($atts) {
+    $atts = shortcode_atts(
+        array(
+            'symbols' => '',
+            'source' => 'reddit',
+            'theme' => 'light',
+            'width' => '100%',
+            'days' => 7,
+        ),
+        $atts,
+        'adanos_compare'
+    );
+
+    if (count(adanos_rsi_sanitize_symbols($atts['symbols'])) < 2) {
+        return adanos_rsi_render_error(__('Please provide at least two symbols via symbols="NVDA,AMD".', 'adanos-market-sentiment-widgets'));
+    }
+
+    return adanos_rsi_render_widget(
+        'adanos-compare',
+        'compare',
+        $atts,
+        array('theme' => adanos_rsi_sanitize_theme($atts['theme'])),
+        $atts['width']
     );
 }
 
@@ -1236,11 +1611,10 @@ function adanos_rsi_shortcode_value($atts) {
         'adanos_value'
     );
 
-    $symbol = !empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker'];
-    $symbol = strtoupper(sanitize_text_field($symbol));
+    $symbol = adanos_rsi_sanitize_symbol(!empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker']);
 
     if ('' === $symbol) {
-        return esc_html__('Please provide a stock ticker or crypto symbol.', 'adanos-market-sentiment-widgets');
+        return adanos_rsi_text_error(__('Please provide a stock ticker or crypto symbol.', 'adanos-market-sentiment-widgets'));
     }
 
     $payload = adanos_rsi_get_stock_widget_payload(
@@ -1251,7 +1625,11 @@ function adanos_rsi_shortcode_value($atts) {
     );
 
     if (is_wp_error($payload)) {
-        return esc_html($payload->get_error_message());
+        return adanos_rsi_text_error($payload->get_error_message());
+    }
+
+    if ('explanation' === sanitize_key($atts['field']) && '' === $payload['explanation']) {
+        $payload['explanation'] = adanos_rsi_build_explanation($payload['source'], $payload, adanos_rsi_source_specs()[$payload['source']]);
     }
 
     $value = adanos_rsi_format_stock_metric($payload, $atts['field']);
@@ -1276,11 +1654,10 @@ function adanos_rsi_shortcode_summary($atts) {
         'adanos_summary'
     );
 
-    $symbol = !empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker'];
-    $symbol = strtoupper(sanitize_text_field($symbol));
+    $symbol = adanos_rsi_sanitize_symbol(!empty($atts['symbol']) ? $atts['symbol'] : $atts['ticker']);
 
     if ('' === $symbol) {
-        return esc_html__('Please provide a stock ticker or crypto symbol.', 'adanos-market-sentiment-widgets');
+        return adanos_rsi_text_error(__('Please provide a stock ticker or crypto symbol.', 'adanos-market-sentiment-widgets'));
     }
 
     $format = sanitize_key($atts['format']);
@@ -1292,11 +1669,11 @@ function adanos_rsi_shortcode_summary($atts) {
         adanos_rsi_sanitize_source($atts['source']),
         $symbol,
         adanos_rsi_sanitize_period($atts['days']),
-        adanos_rsi_sanitize_bool($atts['show_explanation'], true)
+        'explanation' === $format
     );
 
     if (is_wp_error($payload)) {
-        return esc_html($payload->get_error_message());
+        return adanos_rsi_text_error($payload->get_error_message());
     }
 
     return esc_html(adanos_rsi_build_stock_summary($payload, $format));
@@ -1331,7 +1708,7 @@ function adanos_rsi_shortcode_trending_text($atts) {
     );
 
     if (is_wp_error($payload)) {
-        return esc_html($payload->get_error_message());
+        return adanos_rsi_text_error($payload->get_error_message());
     }
 
     return esc_html(adanos_rsi_build_trending_text($payload, $format));
@@ -1341,6 +1718,8 @@ function adanos_rsi_register_shortcodes() {
     add_shortcode('adanos', 'adanos_rsi_shortcode_stock_sentiment');
     add_shortcode('adanos_ticker_tape', 'adanos_rsi_shortcode_ticker_tape');
     add_shortcode('adanos_top_movers', 'adanos_rsi_shortcode_top_movers');
+    add_shortcode('adanos_market', 'adanos_rsi_shortcode_market');
+    add_shortcode('adanos_compare', 'adanos_rsi_shortcode_compare');
     add_shortcode('adanos_value', 'adanos_rsi_shortcode_value');
     add_shortcode('adanos_summary', 'adanos_rsi_shortcode_summary');
     add_shortcode('adanos_trending_text', 'adanos_rsi_shortcode_trending_text');
