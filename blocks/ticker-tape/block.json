@@ -1,0 +1,65 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "adanos/ticker-tape",
+    "title": "Sentiment Ticker Tape",
+    "category": "embed",
+    "icon": "leftright",
+    "description": "A scrolling tape of trending stocks or crypto tokens.",
+    "keywords": [
+        "ticker",
+        "stocks",
+        "tape",
+        "adanos"
+    ],
+    "textdomain": "adanos-market-sentiment-widgets",
+    "attributes": {
+        "source": {
+            "type": "string",
+            "enum": [
+                "reddit",
+                "x",
+                "news",
+                "polymarket",
+                "crypto"
+            ],
+            "default": "reddit"
+        },
+        "limit": {
+            "type": "integer",
+            "default": 10
+        },
+        "days": {
+            "type": "integer",
+            "default": 7
+        },
+        "speed": {
+            "type": "string",
+            "enum": [
+                "slow",
+                "normal",
+                "fast"
+            ],
+            "default": "normal"
+        },
+        "theme": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "auto"
+            ],
+            "default": "light"
+        }
+    },
+    "supports": {
+        "html": false,
+        "align": [
+            "wide",
+            "full"
+        ]
+    },
+    "editorScript": "adanos-rsi-blocks",
+    "script": "adanos-rsi-widgets",
+    "style": "adanos-rsi-styles"
+}

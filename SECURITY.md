@@ -4,7 +4,7 @@ If you discover a security issue in `Adanos Market Sentiment Widgets for WordPre
 
 Instead, contact:
 
-- security@adanos.org
+- support@adanos.com
 
 Please include:
 

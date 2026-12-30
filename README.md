@@ -1,101 +1,24 @@
 # Adanos Market Sentiment Widgets for WordPress
 
-`Adanos Market Sentiment Widgets` is a WordPress plugin by [Adanos](https://adanos.org/) for finance publishers, investor blogs, and market-focused communities.
+WordPress plugin by [Adanos](https://adanos.com/) that shows stock and crypto sentiment from Reddit, X, news and Polymarket. It has five widgets, as blocks and as shortcodes, and three text shortcodes.
 
-It lets you embed live stock and crypto sentiment cards, ticker tapes, top movers tables, and inline text snippets directly inside WordPress posts and pages.
+- Plugin page: [wordpress.org/plugins/adanos-market-sentiment-widgets](https://wordpress.org/plugins/adanos-market-sentiment-widgets/)
+- All options, examples and the disclosure of the external service: [readme.txt](./readme.txt)
+- API key: [adanos.com/register](https://adanos.com/register), API docs: [adanos.com/docs](https://adanos.com/docs)
+- [Terms](https://adanos.com/terms), [privacy policy](https://adanos.com/privacy)
 
-The plugin keeps the frontend widget code self-hosted inside WordPress, sends requests server-side, and caches API responses in WordPress transients so normal sites can stay within modest API limits.
+## How it works
 
-It also registers suggested privacy-policy text in WordPress so site owners can disclose the external Adanos service in their privacy policy page.
-
-## What it adds
-
-- Single-asset sentiment widgets with buzz, bullish percentage, trend, and activity
-- Trending ticker tape widgets for Reddit, Reddit Crypto, Finance News, X.com, and Polymarket
-- Top movers tables for current stock and crypto sentiment leaders
-- Text shortcodes for inline buzz values, bullish percentages, and publish-ready summaries
-- Cached responses with a one-click cache clear tool in the WordPress admin
-
-## Good fits
-
-- Stock and crypto profile pages
-- Earnings preview and recap posts
-- "Why this stock is trending" explainers
-- "Why this token is trending" explainers
-- Market open / market close summaries
-- Newsletter landing pages
-- Comparison pieces such as `NVDA vs AMD` or `TSLA vs Rivian`
-- Watchlist pages for AI, growth, EV, or meme-stock coverage
-
-## Installation
-
-1. Upload the plugin files to `wp-content/plugins/adanos-market-sentiment-widgets`.
-2. Activate `Adanos Market Sentiment Widgets` in WordPress admin.
-3. Open `Settings > Adanos Market Sentiment Widgets`.
-4. Add your API key from [adanos.org/register](https://adanos.org/register).
-5. Start with the default cache TTL of `86400` seconds for daily updates on the free plan.
-6. Insert shortcodes into posts, pages, or blocks.
-
-## Shortcodes
-
-### Widgets
-
-```text
-[adanos symbol="AAPL" source="reddit" width="100%"]
-[adanos symbol="BTC" source="crypto" width="100%"]
-[adanos_ticker_tape source="x" limit="10" speed="normal" width="100%"]
-[adanos_top_movers source="news" limit="8" period="7" width="100%"]
-```
-
-### Text snippets
-
-```text
-[adanos_value symbol="AAPL" source="reddit" field="buzz"]
-[adanos_summary symbol="AAPL" source="x" format="sentence"]
-[adanos_trending_text source="news" limit="3" format="sentence"]
-```
-
-### Sources
-
-- `reddit`
-- `x`
-- `news`
-- `polymarket`
-- `crypto`
-
-## Security and privacy
-
-- The API key stays server-side in WordPress options.
-- Visitors do not receive the API key in widget markup or browser requests.
-- Requests are proxied through WordPress REST endpoints.
-- Shortcode `days` values are sent to the Adanos API as UTC `from` and `to` date windows.
-- Responses are cached in WordPress transients, which usually means database-backed caching on standard installs.
-- The plugin ships its own frontend widget JavaScript. It does not hotlink runtime widget code from `adanos.org`.
-
-For full WordPress.org-style disclosure, see [readme.txt](./readme.txt).
-
-## External service
-
-This plugin uses the Adanos Market Sentiment API:
-
-- API docs: [api.adanos.org/docs](https://api.adanos.org/docs)
-- Key signup: [adanos.org/register](https://adanos.org/register)
-- Privacy policy: [adanos.org/privacy-policy](https://adanos.org/privacy-policy)
-- Terms: [adanos.org/terms](https://adanos.org/terms)
+- The API key stays in the WordPress options. WordPress requests the API and caches the answers in transients.
+- The browser loads the widgets from the site's own REST routes under `adanos-rsi/v1`. Each rendered widget carries a signature of its parameters. A request without a valid signature only gets what is already cached, so visitors cannot spend the API quota.
+- A block renders through the shortcode with the same options.
 
 ## Repository contents
 
-- `adanos-market-sentiment-widgets.php` — main WordPress plugin file
-- `assets/` — self-hosted widget JS and CSS
-- `readme.txt` — WordPress.org plugin readme
-- `wordpress-org-assets/` — listing banners, icons, and screenshots
-- `uninstall.php` — cleanup on uninstall
+- `adanos-market-sentiment-widgets.php`: settings, API requests, REST routes and shortcodes
+- `includes/blocks.php`, `blocks/`, `assets/blocks.js`: the blocks
+- `assets/widgets.js`: the widgets as custom elements
+- `wordpress-org-assets/`: icon, banners and screenshots of the plugin page
+- `tests/`: `python3 -m pytest tests/ -q` checks the release metadata. `wp eval-file tests/wp-checks.php` checks the behavior inside a WordPress with an API key; it uses about 30 API requests.
 
-## Validation
-
-Validated locally before publishing:
-
-- plugin tests in this repository: `python3 -m pytest tests/ -q`
-- PHP syntax lint in `wordpress:cli-php8.2`
-
-Note: the parent monorepo currently has unrelated failing tests during full collection, so this repo documents the plugin-specific checks that were run for this package.
+Releases: [WORDPRESS_ORG_SUBMISSION.md](./WORDPRESS_ORG_SUBMISSION.md)

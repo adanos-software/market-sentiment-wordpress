@@ -1,0 +1,60 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "adanos/stock-card",
+    "title": "Stock Sentiment Card",
+    "category": "embed",
+    "icon": "chart-line",
+    "description": "Buzz, bullish and bearish share, trend, and a short summary for one stock or crypto token.",
+    "keywords": [
+        "stock",
+        "crypto",
+        "sentiment",
+        "adanos"
+    ],
+    "textdomain": "adanos-market-sentiment-widgets",
+    "attributes": {
+        "symbol": {
+            "type": "string",
+            "default": "AAPL"
+        },
+        "source": {
+            "type": "string",
+            "enum": [
+                "reddit",
+                "x",
+                "news",
+                "polymarket",
+                "crypto"
+            ],
+            "default": "reddit"
+        },
+        "days": {
+            "type": "integer",
+            "default": 7
+        },
+        "show_explanation": {
+            "type": "boolean",
+            "default": true
+        },
+        "theme": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "auto"
+            ],
+            "default": "light"
+        }
+    },
+    "supports": {
+        "html": false,
+        "align": [
+            "wide",
+            "full"
+        ]
+    },
+    "editorScript": "adanos-rsi-blocks",
+    "script": "adanos-rsi-widgets",
+    "style": "adanos-rsi-styles"
+}

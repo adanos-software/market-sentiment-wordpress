@@ -6,7 +6,9 @@
 
 .adanos-rsi-widget-wrapper adanos-stock-sentiment,
 .adanos-rsi-widget-wrapper adanos-ticker-tape,
-.adanos-rsi-widget-wrapper adanos-top-movers {
+.adanos-rsi-widget-wrapper adanos-top-movers,
+.adanos-rsi-widget-wrapper adanos-market-mood,
+.adanos-rsi-widget-wrapper adanos-compare {
     display: block;
     width: 100%;
 }
@@ -22,4 +24,10 @@
 
 .adanos-rsi-widget-error p {
     margin: 0;
+}
+
+.adanos-rsi-attribution {
+    margin: 6px 0 0;
+    font-size: 12px;
+    text-align: right;
 }
